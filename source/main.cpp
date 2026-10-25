@@ -348,11 +348,17 @@ int main(int, char **) {
                         break;
                 }
             } else {
-                // Audio connection changed: remember whatever got connected.
-                if (CheckConnected()) {
+                // Audio connection changed: remember whatever got connected. The
+                // pause is lifted only when headphones newly connect (from System
+                // Settings, say), not on the event of quick settings disconnecting them.
+                static bool was_connected = false;
+                bool connected = CheckConnected();
+                if (connected) {
                     StopBurst("connected (event)");
-                    if (Paused() && remove(PAUSE_PATH) == 0) Log("headphones connected again: pause cleared");
+                    if (!was_connected && Paused() && remove(PAUSE_PATH) == 0)
+                        Log("headphones connected again: pause cleared");
                 }
+                was_connected = connected;
             }
             continue;
         }
