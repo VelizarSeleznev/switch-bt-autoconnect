@@ -16,6 +16,10 @@
 #define STATE_PATH DIR_PATH "/last_device.txt"
 #define LOG_PATH   DIR_PATH "/log.txt"
 #define LOG_OLD    DIR_PATH "/log.old.txt"
+// Written by the quick-settings overlay when headphones are turned off there:
+// while it exists, boot and wake do not reconnect. Removed when headphones
+// connect again (from the overlay or System Settings).
+#define PAUSE_PATH DIR_PATH "/paused"
 
 namespace {
 
@@ -151,7 +155,16 @@ u64 g_started = 0;     // Connecting: when the request went out
 u64 g_burst_start = 0;
 int g_attempts = 0;
 
+bool Paused() {
+    struct stat st;
+    return stat(PAUSE_PATH, &st) == 0;
+}
+
 void StartBurst(const char *why, u64 window) {
+    if (Paused()) {
+        Log("no burst (%s): paused, headphones were turned off in quick settings", why);
+        return;
+    }
     u64 now = Now();
     g_burst_start = now;
     g_deadline = now + window;
@@ -197,6 +210,10 @@ void Step() {
         // Paired-list order says nothing about which headphones are yours;
         // wait until a device is connected once by hand and remember it.
         StopBurst("no target yet: connect your headphones once in System Settings");
+        return;
+    }
+    if (Paused()) {
+        StopBurst("paused from quick settings");
         return;
     }
     bool connecting = false;
@@ -332,7 +349,10 @@ int main(int, char **) {
                 }
             } else {
                 // Audio connection changed: remember whatever got connected.
-                if (CheckConnected()) StopBurst("connected (event)");
+                if (CheckConnected()) {
+                    StopBurst("connected (event)");
+                    if (Paused() && remove(PAUSE_PATH) == 0) Log("headphones connected again: pause cleared");
+                }
             }
             continue;
         }
