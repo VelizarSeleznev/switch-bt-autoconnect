@@ -12,7 +12,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET		:=	bt-autoconnect
 APP_TITLE   :=  BT Autoconnect
 APP_AUTHOR  :=  velizard
-APP_VERSION :=  1.0.0
+APP_VERSION :=  1.1.0
 CONFIG_JSON :=  bt-autoconnect.json
 
 BUILD		:=	build

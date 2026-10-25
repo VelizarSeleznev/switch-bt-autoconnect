@@ -39,10 +39,10 @@ Uninstall: delete `sdmc:/atmosphere/contents/420000000000BA7C/` and reboot.
   (updated whenever an audio device connects).
 - Log: `sdmc:/config/bt-autoconnect/log.txt`, rotated at 64 KB.
 - Pause: while `sdmc:/config/bt-autoconnect/paused` exists, boot and wake do
-  not reconnect. The quick-settings overlay (`switch-quick-settings`) writes
-  it when you turn the headphones off there and removes it when you turn them
-  on; the module also removes it when headphones connect again some other
-  way (System Settings).
+  not reconnect. The [quick-settings](https://github.com/VelizarSeleznev/switch-quick-settings)
+  overlay writes it when you turn the headphones off there and removes it
+  when you turn them on; the module also removes it when headphones newly
+  connect some other way (System Settings).
 
 ## Limits
 
