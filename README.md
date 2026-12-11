@@ -35,6 +35,11 @@ Uninstall: delete `sdmc:/atmosphere/contents/420000000000BA7C/` and reboot.
   and wake are never delayed.
 - After boot it keeps trying for 90 s, after wake for 45 s, and stops as soon
   as an audio device is connected.
+- Charger wakes: plugging in the charger wakes the console and turns the
+  screen on, but nobody is playing. If the charger was not connected when the
+  console went to sleep and is connected when it wakes, the module waits for
+  a button, a stick tilt or a touch on the screen (polled every 100 ms) and
+  only then reconnects. If the console sleeps again first, it does nothing.
 - Remembers the target in `sdmc:/config/bt-autoconnect/last_device.txt`
   (updated whenever an audio device connects).
 - Log: `sdmc:/config/bt-autoconnect/log.txt`, rotated at 64 KB.

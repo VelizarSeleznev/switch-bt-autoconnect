@@ -36,6 +36,10 @@ constexpr u64 kPollConnecting = 200 * kMs;
 constexpr u64 kRetryDelay = 1 * kSec;
 constexpr long kLogMax = 64 * 1024;
 
+// After a wake caused by plugging in the charger the screen turns on, but
+// nobody is playing: wait for a button, stick or touch before reconnecting.
+constexpr u64 kPollInput = 100 * kMs;
+
 // Custom PSC module id, not used by Nintendo (sys-con uses 126, btred 123).
 constexpr u32 kPscModuleId = 124;
 // Wake order: we hear Awake only after these modules are awake.
@@ -146,6 +150,50 @@ void LogPaired() {
     }
 }
 
+// --- input after a charger wake ---
+
+bool g_hid_ok = false;
+bool g_wait_input = false;
+bool g_charger_at_sleep = false;
+
+bool ChargerConnected() {
+    PsmChargerType type = PsmChargerType_Unconnected;
+    if (R_FAILED(psmGetChargerType(&type))) return false;
+    return type != PsmChargerType_Unconnected;
+}
+
+void InitHid() {
+    Result rc = hidInitialize();
+    if (R_FAILED(rc)) {
+        Log("hidInitialize rc=0x%X: charger wakes reconnect at once", rc);
+        return;
+    }
+    hidInitializeNpad();
+    hidInitializeTouchScreen();
+    static const HidNpadIdType ids[] = {HidNpadIdType_Handheld, HidNpadIdType_No1, HidNpadIdType_No2,
+                                        HidNpadIdType_No3,      HidNpadIdType_No4, HidNpadIdType_No5,
+                                        HidNpadIdType_No6,      HidNpadIdType_No7, HidNpadIdType_No8};
+    hidSetSupportedNpadStyleSet(HidNpadStyleSet_NpadStandard);
+    hidSetSupportedNpadIdType(ids, sizeof(ids) / sizeof(ids[0]));
+    g_hid_ok = true;
+}
+
+// Any button (stick tilts count as buttons too) on any controller, or a finger on the screen.
+bool AnyInput() {
+    HidTouchScreenState touch = {};
+    if (hidGetTouchScreenStates(&touch, 1) && touch.count > 0) return true;
+    HidNpadHandheldState hh = {};
+    if (hidGetNpadStatesHandheld(HidNpadIdType_Handheld, &hh, 1) && hh.buttons) return true;
+    for (int i = 0; i < 8; i++) {
+        auto id = HidNpadIdType(HidNpadIdType_No1 + i);
+        HidNpadFullKeyState fk = {};
+        if (hidGetNpadStatesFullKey(id, &fk, 1) && fk.buttons) return true;
+        HidNpadJoyDualState jd = {};
+        if (hidGetNpadStatesJoyDual(id, &jd, 1) && jd.buttons) return true;
+    }
+    return false;
+}
+
 enum class Phase { Idle, Pending, Connecting };
 
 Phase g_phase = Phase::Idle;
@@ -237,6 +285,7 @@ void Step() {
 
 u64 TimeoutNs() {
     u64 now = Now();
+    if (g_wait_input) return kPollInput;
     switch (g_phase) {
         case Phase::Idle: return UINT64_MAX;
         case Phase::Connecting: return kPollConnecting;
@@ -316,6 +365,9 @@ int main(int, char **) {
     if (R_SUCCEEDED(rc)) psc_ok = true;
     else Log("PSC registration rc=0x%X: wake will not trigger reconnects", rc);
 
+    InitHid();
+    if (R_FAILED(psmInitialize())) Log("psmInitialize failed: charger wakes reconnect at once");
+
     LogPaired();
     StartBurst("boot", kBootWindow);
 
@@ -335,13 +387,23 @@ int main(int, char **) {
                 // whole sleep/wake sequence (SnapBack held it 3 s).
                 pscPmModuleAcknowledge(&psc, state);
                 switch (state) {
-                    case PscPmState_Awake:
-                        Log("psc: awake");
-                        StartBurst("wake", kWakeWindow);
+                    case PscPmState_Awake: {
+                        bool charger = ChargerConnected();
+                        Log("psc: awake (charger %d, at sleep %d)", charger, g_charger_at_sleep);
+                        if (g_hid_ok && charger && !g_charger_at_sleep && !Paused()) {
+                            g_wait_input = true;
+                            Log("woke from the charger: waiting for a button or touch before reconnecting");
+                        } else {
+                            StartBurst("wake", kWakeWindow);
+                        }
                         break;
+                    }
                     case PscPmState_ReadySleep:
                     case PscPmState_ReadyShutdown:
                         Log("psc: %s", state == PscPmState_ReadySleep ? "sleep" : "shutdown");
+                        if (g_wait_input) Log("no input before sleep: headphones left alone");
+                        g_wait_input = false;
+                        g_charger_at_sleep = ChargerConnected();
                         StopBurst("going to sleep");
                         break;
                     default:
@@ -361,6 +423,10 @@ int main(int, char **) {
                 was_connected = connected;
             }
             continue;
+        }
+        if (g_wait_input && AnyInput()) {
+            g_wait_input = false;
+            StartBurst("input after charger wake", kWakeWindow);
         }
         if (g_phase != Phase::Idle) Step();
     }
